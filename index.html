@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>노선도 길찾기</title>
+<meta name="claude:search" content="지하철 노선도 편집기에서 만든 노선도 파일을 불러와 출발역과 도착역 사이의 가장 빠른 길과 가장 적게 갈아타는 길을 찾아 주는 길찾기 앱입니다. 단계별 승하차·환승 안내와 노선도 위 경로 강조를 함께 보여 줍니다. 지하철 경로 검색, 환승 안내 앱과 비슷합니다.">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#11141a);--card:light-dark(#fff,#1a1f27);--ink:light-dark(#14181f,#eef1f5);--mute:light-dark(#69717d,#9aa3ae);--line:light-dark(#e3e7ec,#2a313b);--acc:#1f5bd8;--dim:light-dark(#d6dbe2,#353d48)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:400px minmax(0,1fr);height:100vh;height:100dvh}
+.app>.mapwrap{grid-column:2;grid-row:1}.app>.side{grid-column:1;grid-row:1}
+.side{display:flex;flex-direction:column;background:var(--card);border-right:1px solid var(--line);overflow:hidden;z-index:2}
+.top{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;padding-top:max(14px,env(safe-area-inset-top))}
+.top h1{font-size:19px;font-weight:900;margin:0;flex:1;display:flex;align-items:center;gap:8px;letter-spacing:-.02em}
+.top h1 img{width:28px;height:28px;border-radius:7px}
+.fbtn{height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.mapinfo{padding:0 16px 8px;font-size:12.5px;color:var(--mute)}
+.mapinfo .ex{color:#c25b00;font-weight:600}
+.search{margin:4px 16px 12px;border:1px solid var(--line);border-radius:14px;display:grid;grid-template-columns:minmax(0,1fr) 44px;overflow:hidden}
+.search .fields{display:grid}
+.search label{display:flex;align-items:center;gap:10px;padding:0 12px;height:52px}
+.search label+label{border-top:1px solid var(--line)}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}.dot.s{background:#18a058}.dot.e{background:#e5484d}
+.search input{border:0;background:none;font-size:16px;font-weight:600;width:100%;height:100%;outline:none}
+.search input::placeholder{font-weight:400;color:var(--mute)}
+.swap{border:0;border-left:1px solid var(--line);background:none;font-size:20px;color:var(--mute)}
+.sugg{margin:-8px 16px 10px;border:1px solid var(--line);border-radius:12px;max-height:240px;overflow:auto;display:none;background:var(--card)}
+.sugg.on{display:block}
+.sugg button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:10px 12px;border:0;background:none;min-height:44px}
+.sugg button:hover,.sugg button.hl{background:light-dark(#f0f4fb,#222935)}
+.recent{display:flex;gap:6px;flex-wrap:wrap;padding:0 16px 10px}
+.recent button{border:1px solid var(--line);background:none;border-radius:999px;padding:4px 10px;font-size:12.5px;color:var(--mute)}
+.tabs{display:grid;grid-template-columns:1fr 1fr;margin:0 16px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:10px 0 9px;font-weight:700;color:var(--mute);border-bottom:3px solid transparent}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--ink)}
+.res{flex:1;overflow:auto;padding:14px 16px 24px;padding-bottom:max(24px,env(safe-area-inset-bottom))}
+.empty{color:var(--mute);font-size:14px;padding:24px 4px;text-align:center}
+.sum{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.sum b{font-size:30px;font-weight:900;letter-spacing:-.03em}
+.sum span{color:var(--mute);font-size:14px}
+.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:10px 0 16px;gap:2px}
+.bar i{display:block;height:100%}
+.note{font-size:12.5px;color:var(--mute);margin:-6px 0 12px}
+.steps{position:relative}
+.stp{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:10px}
+.rail{display:flex;flex-direction:column;align-items:center}
+.rail .bd{flex:none}
+.rail .ln{flex:1;width:6px;border-radius:3px;min-height:18px}
+.rail .wk{flex:1;width:0;border-left:3px dotted var(--dim);min-height:18px}
+.stp .body{padding-bottom:14px}
+.stn{font-weight:800;font-size:16px}
+.meta{font-size:13px;color:var(--mute)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;background:light-dark(#eef1f5,#262d38);color:var(--ink);margin:2px 4px 0 0}
+.chip.warn{background:#fff1e6;color:#b54a00}
+.dir{font-weight:700;font-size:14px}
+details.mid{margin-top:4px}
+details.mid summary{font-size:13px;color:var(--mute);cursor:pointer;list-style:none}
+details.mid summary::-webkit-details-marker{display:none}
+details.mid ol{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--mute)}
+.xfer{font-size:13.5px;font-weight:700}
+.badge{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:12px;padding:0 7px;color:#fff;font-weight:800;font-size:12px;white-space:nowrap}
+.mapwrap{position:relative;overflow:hidden;background:light-dark(#fbfcfd,#0f1217)}
+#map{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#map.drag{cursor:grabbing}
+.zoom{position:absolute;right:14px;bottom:14px;display:grid;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.zoom button{width:44px;height:44px;border:0;background:none;font-size:20px}
+.zoom button+button{border-top:1px solid var(--line)}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#14181f;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}
+.toast.on{opacity:1}
+@media (max-width:820px){
+  .app>.mapwrap,.app>.side{grid-column:auto;grid-row:auto}
+  body{overflow:auto}
+  .app{display:block;height:auto;min-height:100dvh}
+  .mapwrap{position:sticky;top:0;height:38vh;height:38dvh;border-bottom:1px solid var(--line);z-index:3}
+  .side{border-right:0;overflow:visible}
+  .res{overflow:visible}
+  .zoom{right:10px;bottom:10px}.zoom button{width:40px;height:40px}
+}
+</style>
+<div class="app">
+  <main class="mapwrap">
+    <svg id="map" xmlns="http://www.w3.org/2000/svg"><g id="vp"></g></svg>
+    <div class="zoom"><button id="zin" aria-label="확대">+</button><button id="zout" aria-label="축소">−</button><button id="zfit" aria-label="경로에 맞추기" style="font-size:14px">⌖</button></div>
+  </main>
+  <aside class="side">
+    <div class="top">
+      <h1><img src="icons/icon-192.png" alt="">노선도 길찾기</h1>
+      <label class="fbtn" title="지하철 노선도 편집기에서 내보낸 JSON 파일">노선도 불러오기<input type="file" id="file" accept=".json,application/json" hidden></label>
+    </div>
+    <div class="mapinfo" id="mapinfo"></div>
+    <div class="search">
+      <div class="fields">
+        <label><span class="dot s"></span><input id="from" placeholder="출발역" autocomplete="off" enterkeyhint="next"></label>
+        <label><span class="dot e"></span><input id="to" placeholder="도착역" autocomplete="off" enterkeyhint="search"></label>
+      </div>
+      <button class="swap" id="swap" title="출발역과 도착역 바꾸기" aria-label="출발역과 도착역 바꾸기">⇅</button>
+    </div>
+    <div class="sugg" id="sugg" role="listbox"></div>
+    <div class="recent" id="recent"></div>
+    <div class="tabs" id="tabs"><button data-mode="time" class="on">최소 시간</button><button data-mode="xfer">최소 환승</button></div>
+    <div class="res" id="res"><div class="empty">출발역과 도착역을 고르면 길을 찾아 드립니다.</div></div>
+  </aside>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+{
+const G=40,$=s=>document.querySelector(s),KEY='subway-navi-map',RKEY='subway-navi-recent';
+const SAMPLE={"app":"subway-map-editor","version":2,"lines":[{"id":"L1","name":"1호선","short":"1","color":"#2C2E8F"},{"id":"L2","name":"2호선","short":"2","color":"#157788"},{"id":"L3","name":"3호선","short":"3","color":"#E06101"},{"id":"L4","name":"4호선","short":"4","color":"#2389C6"},{"id":"L5","name":"5호선","short":"5","color":"#64209C"},{"id":"L6","name":"6호선","short":"6","color":"#603C1F"},{"id":"L7","name":"7호선","short":"7","color":"#36393D"},{"id":"L8","name":"8호선","short":"8","color":"#D5658E"},{"id":"L9","name":"9호선","short":"9","color":"#CFD5D6"},{"id":"L10","name":"경전철","short":"LRT","color":"#8E2020"},{"id":"L11","name":"사바나선","short":"사","color":"#F1AF15"},{"id":"L12","name":"경의중앙선","short":"경의중앙","color":"#A9309F"},{"id":"L13","name":"공항철도","short":"공항","color":"#5EA818"},{"id":"Lc37yf0q","name":"정글 1호선","short":"정1","color":"#495B24"},{"id":"L1fohjvl","name":"KTX","short":"KTX","color":"#080A0F"},{"id":"Lyq5i7ie","name":"채석창 셔틀","short":"채석장","color":"#7D7D73"},{"id":"Lv89172g","name":"정글 2호선","short":"정2","color":"#2389C6"}],"stations":[{"id":"0elzhv7","name":"공단역","en":"","x":38.594,"y":6.83,"lp":"NE","kind":"stop","viaHide":false,"xo":"auto","dots":["L1","L13","L2"],"lo":"h","icons":["train"]},{"id":"jugg71h","name":"중앙역","en":"","x":41.579,"y":7.399,"lp":"S","kind":"stop","viaHide":false,"xo":"h","dots":["L7","L2","L3"],"lo":"h","icons":["train"]},{"id":"97kziv8","name":"신도시역","en":"","x":42.902,"y":8.319,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["train"]},{"id":"y1suyj2","name":"우메지마역","en":"","x":42.93,"y":3.839,"lp":"SW","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["train"]},{"id":"vv0vqc4","name":"동부해안역","en":"","x":45.623,"y":5.598,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":["L3","L2","L1"],"lo":"h","icons":["train"]},{"id":"uhjssys","name":"남부해협역","en":"","x":44.392,"y":10.927,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["train","ship"]},{"id":"k9oigvy","name":"신우메지마역","en":"","x":43.986,"y":5.227,"lp":"SW","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["lrt"]},{"id":"6g27unm","name":"남천역","en":"","x":43.986,"y":7.977,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["lrt"]},{"id":"z1x3rv1","name":"북천역","en":"","x":43.986,"y":6.711,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["lrt"]},{"id":"famxeiv","name":"공항역","en":"","x":40.186,"y":10.834,"lp":"E","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["air","train"]},{"id":"12autz2","name":"대저택역","en":"","x":46.219,"y":10.927,"lp":"S","kind":"stop","viaHide":false,"xo":"v","dots":["L10","L5"],"lo":"ne","icons":["train","lrt"]},{"id":"n3x9eea","name":"엔더월드역","en":"","x":48.42,"y":2.672,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["ktx"]},{"id":"9fqjia6","name":"자갈광산 구역2","en":"","x":49.546,"y":2.672,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["ktx"]},{"id":"rc8crqa","name":"사막역","en":"","x":48.71,"y":10.927,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["ktx"]},{"id":"eiqyr6l","name":"자갈광산 구역1","en":"","x":50.469,"y":5.805,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["train"]},{"id":"wdqgebb","name":"벚나무마을역","en":"","x":49.731,"y":10.927,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["ktx"]},{"id":"2j716mo","name":"설산역","en":"","x":51.114,"y":10.927,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["train"]},{"id":"z9mjyme","name":"국방부역","en":"","x":37.461,"y":7.399,"lp":"NE","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["train"]},{"id":"pt68tjn","name":"서부마을역","en":"","x":36.316,"y":7.399,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["train"]},{"id":"srn1ph9","name":"맹그로브역","en":"","x":34.447,"y":7.399,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["ktx"]},{"id":"fyncpel","name":"포플러역","en":"","x":36.316,"y":8.319,"lp":"SE","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"se","icons":["ktx"]},{"id":"d96nwu4","name":"빙하마을역","en":"","x":36.316,"y":9.623,"lp":"SE","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"se","icons":["ktx"]},{"id":"31pmbis","name":"정글도심역","en":"","x":43.842,"y":2.323,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["train"]},{"id":"r08r4lz","name":"정글청","en":"","x":44.701,"y":2.672,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["train"]},{"id":"epxaf7q","name":"중앙로","en":"","x":45.717,"y":2.672,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["train"]},{"id":"zdtyr7k","name":"정글단지역","en":"","x":46.765,"y":2.672,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["train"]},{"id":"j8xlxld","name":"강변역","en":"","x":47.739,"y":2.672,"lp":"N","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"ne","icons":["train"]},{"id":"p4ebv27","name":"제 1 채석장역","en":"","x":41.395,"y":2.323,"lp":"auto","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["ktx"]},{"id":"dwrkfax","name":"제 2 채석장역","en":"","x":41.395,"y":1.502,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["ktx"]},{"id":"c28iw5y","name":"사바나","en":"","x":39.478,"y":2.323,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["ktx"]},{"id":"suh5oys","name":"정글입구역","en":"","x":42.93,"y":3.235,"lp":"auto","kind":"stop","viaHide":false,"xo":"auto","dots":null,"lo":"h","icons":["train"]},{"id":"8vyo2vc","name":"용암동굴역","en":"","x":47.259,"y":10.927,"lp":"S","xo":"auto","icons":["ktx"],"lo":"ne"}],"edges":[{"id":"9l27awt","a":"0elzhv7","b":"y1suyj2","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"pb6vk2h","a":"y1suyj2","b":"vv0vqc4","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"9ec8a97","a":"vv0vqc4","b":"uhjssys","line":"L5","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"sfks158","a":"uhjssys","b":"famxeiv","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"vlz3tz4","a":"0elzhv7","b":"jugg71h","line":"L2","route":"ortho1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"bgh71mk","a":"jugg71h","b":"97kziv8","line":"L2","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"c07klo2","a":"97kziv8","b":"vv0vqc4","line":"L2","route":"ortho1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"mulze6w","a":"vv0vqc4","b":"jugg71h","line":"L3","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"56ughh8","a":"0elzhv7","b":"famxeiv","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"e9qodum","a":"uhjssys","b":"12autz2","line":"L5","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"jkwwl1h","a":"jugg71h","b":"z9mjyme","line":"L3","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"e0vepjw","a":"z9mjyme","b":"pt68tjn","line":"L3","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"2ah1krw","a":"pt68tjn","b":"srn1ph9","line":"L3","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"kdkm1f3","a":"wdqgebb","b":"2j716mo","line":"L5","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"ti7fn18","a":"pt68tjn","b":"fyncpel","line":"L8","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"flwpixo","a":"fyncpel","b":"d96nwu4","line":"L8","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"vlf1tjo","a":"31pmbis","b":"r08r4lz","line":"Lc37yf0q","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"pbvd8ru","a":"r08r4lz","b":"epxaf7q","line":"Lc37yf0q","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"yoml3b0","a":"epxaf7q","b":"zdtyr7k","line":"Lc37yf0q","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"dbw0l37","a":"zdtyr7k","b":"j8xlxld","line":"Lc37yf0q","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"pvedg5j","a":"31pmbis","b":"p4ebv27","line":"L11","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"p2eyvdz","a":"p4ebv27","b":"c28iw5y","line":"L11","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"big58uo","a":"p4ebv27","b":"dwrkfax","line":"Lyq5i7ie","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"yz83why","a":"y1suyj2","b":"suh5oys","line":"Lc37yf0q","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"i533y8h","a":"suh5oys","b":"31pmbis","line":"Lc37yf0q","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"93kvnom","a":"k9oigvy","b":"z1x3rv1","line":"L10","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"o8575nx","a":"z1x3rv1","b":"6g27unm","line":"L10","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"po37caw","a":"0elzhv7","b":"famxeiv","line":"L13","route":"oct1","wp":[],"dir":0,"arc":null},{"id":"b4kfit2","a":"6g27unm","b":"12autz2","line":"L10","route":"oct1","wp":[],"dir":0,"arc":null},{"id":"7ld3teo","a":"rc8crqa","b":"wdqgebb","line":"L5","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"27habmz","a":"j8xlxld","b":"n3x9eea","line":"Lc37yf0q","route":"oct1","wp":[],"dir":0},{"id":"mvb26jb","a":"n3x9eea","b":"9fqjia6","line":"Lc37yf0q","route":"oct1","wp":[],"dir":0},{"id":"vfmmcv1","a":"12autz2","b":"8vyo2vc","line":"L5","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"h7ffpff","a":"8vyo2vc","b":"rc8crqa","line":"L5","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false}],"cfg":{"width":7,"radius":0.9,"route":"oct1","grid":true,"snap":false},"bg":null};
+let S=null,isSample=false,mode='time',RES=null,route=null;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2200)};
+const fmt=q=>q[0].toFixed(1)+' '+q[1].toFixed(1);
+let stById=id=>null;const W=s=>[s.x*G,s.y*G];
+function dedupe(p){const o=[p[0]];for(let i=1;i<p.length;i++){const l=o[o.length-1];if(Math.hypot(p[i][0]-l[0],p[i][1]-l[1])>0.01)o.push(p[i]);}return o}
+function octPts(a,b,m){
+  const dx=b[0]-a[0],dy=b[1]-a[1],ax=Math.abs(dx),ay=Math.abs(dy),sx=Math.sign(dx),sy=Math.sign(dy);
+  if(m==='straight'||m==='free'||!dx||!dy)return [a,b];
+  if(m==='ortho1')return [a,[b[0],a[1]],b];
+  if(m==='ortho2')return [a,[a[0],b[1]],b];
+  if(Math.abs(ax-ay)<0.01)return [a,b];
+  const d=Math.min(ax,ay);
+  if(m==='oct2')return [a,[a[0]+sx*d,a[1]+sy*d],b];
+  return [a,ax>ay?[b[0]-sx*d,a[1]]:[a[0],b[1]-sy*d],b];
+}
+function catmull(P,seg=16){
+  const out=[P[0]];
+  for(let i=0;i<P.length-1;i++){
+    const p0=P[i-1]||P[i],p1=P[i],p2=P[i+1],p3=P[i+2]||P[i+1];
+    for(let t=1;t<=seg;t++){const u=t/seg,u2=u*u,u3=u2*u;
+      out.push([0,1].map(j=>.5*(2*p1[j]+(-p0[j]+p2[j])*u+(2*p0[j]-5*p1[j]+4*p2[j]-p3[j])*u2+(-p0[j]+3*p1[j]-3*p2[j]+p3[j])*u3)));}
+  }
+  return out;
+}
+function ctrlPts(e){return [W(stById(e.a)),...e.wp.map(q=>[q[0]*G,q[1]*G]),W(stById(e.b))]}
+function arcPts(e){
+  // a circular arc between the two stations: around the loop's centre if the line was made round, otherwise a gentle bow
+  const A=W(stById(e.a)),B=W(stById(e.b));let C;
+  if(Array.isArray(e.arc))C=[e.arc[0]*G,e.arc[1]*G];
+  else{const dx=B[0]-A[0],dy=B[1]-A[1],L=Math.hypot(dx,dy)||1,n=[-dy/L,dx/L],h=L*.25*(e.arcFlip?-1:1),R=(L*L/4+h*h)/(2*Math.abs(h)),M=[(A[0]+B[0])/2,(A[1]+B[1])/2];C=[M[0]+n[0]*(h-Math.sign(h)*R),M[1]+n[1]*(h-Math.sign(h)*R)];}
+  const r0=Math.hypot(A[0]-C[0],A[1]-C[1]),r1=Math.hypot(B[0]-C[0],B[1]-C[1]),a0=Math.atan2(A[1]-C[1],A[0]-C[0]);
+  let da=Math.atan2(B[1]-C[1],B[0]-C[0])-a0;while(da>Math.PI)da-=2*Math.PI;while(da<=-Math.PI)da+=2*Math.PI;
+  const n=Math.max(6,Math.ceil(Math.abs(da)/(Math.PI/45))),out=[];
+  for(let i=0;i<=n;i++){const t=i/n,r=r0+(r1-r0)*t,a=a0+da*t;out.push([C[0]+r*Math.cos(a),C[1]+r*Math.sin(a)]);}
+  out[0]=A;out[n]=B;return out;
+}
+function roundPath(p,r){
+  if(p.length<3||r<=0)return 'M'+p.map(fmt).join('L');
+  let d='M'+fmt(p[0]);
+  for(let i=1;i<p.length-1;i++){
+    const A=p[i-1],B=p[i],C=p[i+1],l1=Math.hypot(B[0]-A[0],B[1]-A[1]),l2=Math.hypot(C[0]-B[0],C[1]-B[1]);
+    const rr=Math.min(r,i===1?l1*.9:l1/2,i===p.length-2?l2*.9:l2/2);
+    d+='L'+fmt([B[0]+(A[0]-B[0])/l1*rr,B[1]+(A[1]-B[1])/l1*rr])+'Q'+fmt(B)+' '+fmt([B[0]+(C[0]-B[0])/l2*rr,B[1]+(C[1]-B[1])/l2*rr]);
+  }
+  return d+'L'+fmt(p[p.length-1]);
+}
+const basePts=e=>e.route==='arc'?arcPts(e):e.route==='free'&&e.wp&&e.wp.length?catmull(ctrlPts(e),8):dedupe(octPts(W(stById(e.a)),W(stById(e.b)),e.route));
+
+// ---------- load ----------
+function setMap(o,sample){
+  if(!o||!Array.isArray(o.stations)||!Array.isArray(o.edges)||!Array.isArray(o.lines))throw new Error('노선도 파일이 아닙니다');
+  o.cfg=Object.assign({stationMin:2,xferMin:4,width:7,radius:.9},o.cfg||{});
+  o.edges.forEach(e=>{e.wp=Array.isArray(e.wp)?e.wp:[];});
+  S=o;isSample=!!sample;const M=new Map(S.stations.map(s=>[s.id,s]));stById=id=>M.get(id);
+  if(!sample)try{localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}
+  buildIndex();drawMap();info();route=null;RES=null;renderRes();fitAll();
+}
+function info(){const used=S.lines.filter(l=>S.edges.some(e=>e.line===l.id));
+  $('#mapinfo').innerHTML=`${isSample?'<span class="ex">예시 노선도</span> · ':''}노선 ${used.length}개 · 역 ${NAMED.length}개 · 역 사이 기본 ${S.cfg.stationMin}분, 환승 기본 ${S.cfg.xferMin}분`;}
+$('#file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{setMap(JSON.parse(r.result),false);toast('노선도를 불러왔습니다');$('#from').value='';$('#to').value='';}catch(err){toast(err.message||'파일을 읽지 못했습니다')}};r.readAsText(f);e.target.value='';});
+
+// ---------- graph ----------
+let LINES_AT={},NAMED=[],ADJ={};
+const lineById=id=>S.lines.find(l=>l.id===id);
+function buildIndex(){LINES_AT={};ADJ={};
+  for(const e of S.edges){if(!stById(e.a)||!stById(e.b)||!lineById(e.line))continue;
+    for(const sid of [e.a,e.b])(LINES_AT[sid]||=new Set()).add(e.line);
+    // dir 1: only a→b, dir -1: only b→a
+    if(e.dir!==-1)(ADJ[e.a]||=[]).push({to:e.b,e});if(e.dir!==1)(ADJ[e.b]||=[]).push({to:e.a,e});}
+  NAMED=S.stations.filter(s=>LINES_AT[s.id]&&(s.name||'').trim());
+  const cnt={};NAMED.forEach(s=>cnt[s.name]=(cnt[s.name]||0)+1);NAMED.forEach(s=>s.label=cnt[s.name]>1?`${s.name} (${[...LINES_AT[s.id]].map(l=>lineById(l).name).join('·')})`:s.name);
+}
+const floorNum=v=>{if(v==null)return null;const t=String(v).trim().toUpperCase().replace(/\s/g,'');let m=t.match(/^(B|지하)(\d+)/);if(m)return -(+m[2]);m=t.match(/-?\d+(\.\d+)?/);return m?+m[0]:null};
+function xferCost(s,L,M){if(Number.isFinite(s.xferMin))return s.xferMin;const a=floorNum(s.floor?.[L]),b=floorNum(s.floor?.[M]);return S.cfg.xferMin+(a!=null&&b!=null?Math.abs(a-b)*(S.cfg.floorMin??1):0)}
+const edgeMin=e=>Number.isFinite(+e.min)&&+e.min>0?+e.min:S.cfg.stationMin;
+// Dijkstra over (station, line, edge used to arrive). Riding on through a station where the line 'breaks' (platform change) counts as a transfer.
+function findRoute(from,to,m){
+  const better=(a,b)=>m==='time'?(a.t-b.t||a.x-b.x):(a.x-b.x||a.t-b.t);
+  const dist=new Map(),prev=new Map(),pq=[];
+  const key=(s,l,e)=>s+'|'+l+'|'+(e||'');
+  const push=(s,l,e,c,p,how)=>{const k=key(s,l,e),o=dist.get(k);if(o&&better(o,c)<=0)return;dist.set(k,c);prev.set(k,{p,how});pq.push({k,s,l,e,c});};
+  for(const l of LINES_AT[from]||[])push(from,l,null,{t:0,x:0},null,{type:'start'});
+  let best=null;
+  while(pq.length){let bi=0;for(let i=1;i<pq.length;i++)if(better(pq[i].c,pq[bi].c)<0)bi=i;const cur=pq.splice(bi,1)[0];
+    if(dist.get(cur.k)!==cur.c)continue;
+    if(cur.s===to){best=cur;break}
+    const st=stById(cur.s);
+    for(const {to:t,e} of ADJ[cur.s]||[]){if(e.line!==cur.l||e.id===cur.e)continue;
+      let c={t:cur.c.t+edgeMin(e),x:cur.c.x},how={type:'ride',e};
+      if(cur.e&&(st.breaks||[]).includes(cur.l)){const w=xferCost(st,cur.l,cur.l);c={t:c.t+w,x:c.x+1};how={type:'ride',e,brk:true,w};}
+      push(t,cur.l,e.id,c,cur.k,how);}
+    if(cur.e!==null||cur.c.t===0&&cur.c.x===0&&cur.s!==from)for(const M of LINES_AT[cur.s]||[]){if(M===cur.l)continue;const w=xferCost(st,cur.l,M);push(cur.s,M,null,{t:cur.c.t+w,x:cur.c.x+1},cur.k,{type:'xfer',from:cur.l,to:M,w});}
+  }
+  if(!best)return null;
+  const chain=[];for(let k=best.k;k;){const pr=prev.get(k);const [s,l,e]=k.split('|');chain.unshift({s,l,e,how:pr.how});k=pr.p;}
+  return {chain,cost:best.c};
+}
+// turn the chain into legs: ride legs (one line, one train) and transfers between them
+function legs(r){if(!r)return null;const out=[];let ride=null;
+  for(let i=0;i<r.chain.length;i++){const n=r.chain[i],h=n.how;
+    if(h.type==='start'){ride={type:'ride',line:n.l,stations:[n.s],edges:[],min:0};continue}
+    if(h.type==='ride'){if(h.brk){out.push(ride);const s=ride.stations[ride.stations.length-1];out.push({type:'xfer',at:s,from:n.l,to:n.l,w:h.w,same:true});ride={type:'ride',line:n.l,stations:[s],edges:[],min:0};}
+      ride.stations.push(n.s);ride.edges.push(h.e);ride.min+=edgeMin(h.e);continue}
+    if(h.type==='xfer'){if(ride.edges.length)out.push(ride);out.push({type:'xfer',at:n.s,from:h.from,to:h.to,w:h.w});ride={type:'ride',line:h.to,stations:[n.s],edges:[],min:0};}}
+  if(ride&&ride.edges.length)out.push(ride);
+  // a transfer right at the start (boarding a different line before riding) is not a real transfer
+  while(out.length&&out[0].type==='xfer')out.shift();
+  for(let i=out.length-1;i>0;i--)if(out[i].type==='xfer'&&out[i-1].type==='xfer')out.splice(i-1,1);
+  return out;
+}
+// which way the train is heading: follow the line from the next station until its end (or a junction)
+function heading(line,a,b,firstEdge){let prevS=a,cur=b,usedE=firstEdge.id,guard=0;
+  while(guard++<400){const nx=(ADJ[cur]||[]).filter(x=>x.e.line===line&&x.e.id!==usedE&&x.to!==prevS);
+    const all=S.edges.filter(e=>e.line===line&&(e.a===cur||e.b===cur));
+    if(all.length===1)return stById(cur).name||'종점';
+    if(nx.length!==1)return (stById(cur).name||'')||'?';
+    if(nx[0].to===a)return null;
+    prevS=cur;usedE=nx[0].e.id;cur=nx[0].to;}
+  return null}
+
+// ---------- search UI ----------
+let pick={from:null,to:null},sel=-1;
+function suggest(inp){const q=inp.value.trim(),box=$('#sugg');if(!S){box.classList.remove('on');return}
+  const list=(q?NAMED.filter(s=>s.label.includes(q)):[]).slice(0,30);sel=-1;
+  if(!list.length){box.classList.remove('on');box.innerHTML='';return}
+  box.innerHTML=list.map((s,i)=>`<button data-id="${esc(s.id)}" role="option">${[...LINES_AT[s.id]].map(l=>bdg(lineById(l))).join('')}<span>${esc(s.label)}</span></button>`).join('');box.classList.add('on');box.dataset.for=inp.id;}
+function choose(field,id){pick[field]=id;$('#'+field).value=stById(id).label||stById(id).name;$('#sugg').classList.remove('on');
+  if(field==='from'&&!pick.to)$('#to').focus();else run();}
+for(const f of ['from','to']){const inp=$('#'+f);
+  inp.addEventListener('input',()=>{pick[f]=null;suggest(inp)});
+  inp.addEventListener('focus',()=>suggest(inp));
+  inp.addEventListener('keydown',e=>{const bs=[...$('#sugg').querySelectorAll('button')];
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!bs.length)return;sel=(sel+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length;bs.forEach((b,i)=>b.classList.toggle('hl',i===sel));}
+    if(e.key==='Enter'){e.preventDefault();const b=bs[sel>=0?sel:0];if(b)choose(f,b.dataset.id);else{const m=NAMED.find(s=>s.name===inp.value.trim()||s.label===inp.value.trim());if(m)choose(f,m.id);}}});}
+$('#sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(b)choose($('#sugg').dataset.for,b.dataset.id)});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.search,.sugg'))$('#sugg').classList.remove('on')});
+$('#swap').onclick=()=>{[pick.from,pick.to]=[pick.to,pick.from];const a=$('#from').value;$('#from').value=$('#to').value;$('#to').value=a;run();};
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(!b)return;mode=b.dataset.mode;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));renderRes();});
+function recent(){let r=[];try{r=JSON.parse(localStorage.getItem(RKEY)||'[]')}catch(e){}
+  $('#recent').innerHTML=r.filter(x=>stById(x[0])&&stById(x[1])).slice(0,5).map(x=>`<button data-r="${esc(x[0])}|${esc(x[1])}">${esc(stById(x[0]).name)} → ${esc(stById(x[1]).name)}</button>`).join('');}
+$('#recent').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(!b)return;const [a,c]=b.dataset.r.split('|');pick={from:a,to:c};$('#from').value=stById(a).label;$('#to').value=stById(c).label;run();});
+function run(){if(!pick.from||!pick.to)return;if(pick.from===pick.to){toast('출발역과 도착역이 같습니다');return}
+  const t=findRoute(pick.from,pick.to,'time'),x=findRoute(pick.from,pick.to,'xfer');
+  RES={time:t&&{r:t,legs:legs(t)},xfer:x&&{r:x,legs:legs(x)}};
+  try{let r=JSON.parse(localStorage.getItem(RKEY)||'[]').filter(v=>!(v[0]===pick.from&&v[1]===pick.to));r.unshift([pick.from,pick.to]);localStorage.setItem(RKEY,JSON.stringify(r.slice(0,8)))}catch(e){}
+  recent();renderRes();fitRoute();}
+
+// ---------- result ----------
+const bdg=(L,big)=>L?`<span class="badge" style="background:${esc(L.color)}${big?';height:28px;min-width:28px;font-size:13px':''}">${esc(L.short||L.name)}</span>`:'';
+const platTxt=(s,l)=>{const p=s.plat?.[l],f=s.floor?.[l];return (p?`<span class="chip">${esc(/번|플랫폼/.test(p)?p:p+'번')} 플랫폼</span>`:'')+(f?`<span class="chip">${esc(/층/.test(f)?f:f+(/^B/i.test(f)?'':'층'))}</span>`:'')};
+function renderRes(){const box=$('#res');route=null;
+  if(!S){box.innerHTML='<div class="empty">먼저 노선도 파일을 불러와 주세요.</div>';drawRoute();return}
+  if(!RES){box.innerHTML='<div class="empty">출발역과 도착역을 고르면 가장 빠른 길과 가장 적게 갈아타는 길을 찾아 드립니다.</div>';drawRoute();return}
+  const R=RES[mode];if(!R){box.innerHTML='<div class="empty">두 역을 잇는 길이 없습니다. 노선이 끊겨 있거나 일방향 구간 때문일 수 있습니다.</div>';drawRoute();return}
+  route=R;const L=R.legs,rides=L.filter(x=>x.type==='ride'),xf=L.filter(x=>x.type==='xfer'),nst=rides.reduce((a,r)=>a+r.edges.length,0);
+  const other=RES[mode==='time'?'xfer':'time'],same=other&&JSON.stringify(other.r.chain.map(c=>c.s+c.l))===JSON.stringify(R.r.chain.map(c=>c.s+c.l));
+  const tot=R.r.cost.t;let h=`<div class="sum"><b>${fmtMin(tot)}</b><span>환승 ${xf.length}회 · ${nst}개 역 이동</span></div>`;
+  h+=`<div class="bar">${L.map(x=>`<i style="flex:${x.type==='ride'?x.min:x.w};background:${x.type==='ride'?esc(lineById(x.line).color):'var(--dim)'}" title="${x.type==='ride'?esc(lineById(x.line).name)+' '+x.min+'분':'환승 '+x.w+'분'}"></i>`).join('')}</div>`;
+  if(same)h+=`<div class="note">최소 시간 길과 최소 환승 길이 같습니다.</div>`;
+  else if(other)h+=`<div class="note">${mode==='time'?'최소 환승':'최소 시간'} 길: ${fmtMin(other.r.cost.t)} · 환승 ${other.legs.filter(x=>x.type==='xfer').length}회</div>`;
+  h+='<div class="steps">';
+  L.forEach((x,i)=>{
+    if(x.type==='ride'){const Ln=lineById(x.line),a=stById(x.stations[0]),b=stById(x.stations[x.stations.length-1]),hd=heading(x.line,x.stations[0],x.stations[1],x.edges[0]),mid=x.stations.slice(1,-1).map(id=>stById(id).name);
+      const first=i===0;
+      h+=`<div class="stp"><div class="rail">${first?bdg(Ln,true):'<span class="bd" style="width:14px;height:14px;border-radius:50%;border:3px solid '+esc(Ln.color)+';background:var(--card)"></span>'}<span class="ln" style="background:${esc(Ln.color)}"></span></div>
+        <div class="body"><div class="stn">${esc(a.name)}${first?' <span class="meta">출발</span>':''}</div>
+        <div class="dir" style="color:${esc(Ln.color)}">${esc(Ln.name)} ${hd?esc(hd)+' 방면':'(순환)'}</div>
+        <div>${platTxt(a,x.line)}</div>
+        <details class="mid"><summary>${x.edges.length}개 역 이동 · ${fmtMin(x.min)} ${mid.length?'▾':''}</summary>${mid.length?`<ol>${mid.map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:''}</details></div></div>`;
+      if(i===L.length-1)h+=`<div class="stp"><div class="rail"><span class="bd" style="width:18px;height:18px;border-radius:50%;background:#e5484d;border:3px solid var(--card);box-shadow:0 0 0 2px #e5484d"></span></div><div class="body"><div class="stn">${esc(b.name)} <span class="meta">도착</span></div><div>${platTxt(b,x.line)}</div></div></div>`;
+    }else{const s=stById(x.at),A=lineById(x.from),B=lineById(x.to),fa=s.floor?.[x.from],fb=s.floor?.[x.to],pa=s.plat?.[x.from],pb=s.plat?.[x.to];
+      const moveTxt=x.same?`같은 ${esc(A.name)}, 플랫폼 옮겨 타기`:`${esc(A.name)} → ${esc(B.name)} 환승`;
+      const two=(a,b,suf)=>a||b?(a===b?`${esc(a)}${suf}`:`${a?esc(a):'?'} → ${b?esc(b):'?'}${suf}`):'';
+      const where=x.same?'':[two(pa,pb,' 플랫폼'),two(fa,fb,'')].filter(Boolean).join(' · ');
+      h+=`<div class="stp"><div class="rail"><span class="bd" style="width:18px;height:18px;border-radius:50%;background:var(--card);border:3px solid var(--ink)"></span><span class="wk"></span></div>
+        <div class="body"><div class="stn">${esc(s.name)} 하차</div><div class="xfer">${moveTxt} · ${fmtMin(x.w)}</div>${where?`<div><span class="chip${x.same?' warn':''}">${where}</span></div>`:x.same?'<div><span class="chip warn">마인카트를 내려 다른 플랫폼에서 다시 타세요</span></div>':''}</div></div>`;}
+  });
+  h+='</div>';box.innerHTML=h;drawRoute();
+}
+const fmtMin=m=>{m=Math.round(m*10)/10;return m>=60?`${Math.floor(m/60)}시간 ${Math.round(m%60)}분`:`${m}분`};
+
+// ---------- map ----------
+const svg=$('#map'),vp=$('#vp');let view={x:0,y:0,k:1},MAPSVG='';
+function drawMap(){const w=S.cfg.width||7;let base='',sts='',lbl='';
+  for(const e of S.edges){if(!stById(e.a)||!stById(e.b))continue;const L=lineById(e.line);if(!L)continue;
+    base+=`<path data-e="${esc(e.id)}" d="${roundPath(basePts(e),(S.cfg.radius||.9)*G)}" fill="none" stroke="${esc(L.color)}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;}
+  for(const s of S.stations){if(!LINES_AT[s.id])continue;const [x,y]=W(s),n=LINES_AT[s.id].size;
+    sts+=n>1?`<circle cx="${x}" cy="${y}" r="${w*.95}" fill="#fff" stroke="#1a1a1a" stroke-width="2.6"/>`:`<circle cx="${x}" cy="${y}" r="${w*.38}" fill="#fff"/>`;
+    if(s.name)lbl+=`<text data-s="${esc(s.id)}" x="${x+w+4}" y="${y-w-2}" font-size="${n>1?13:11}" font-weight="${n>1?800:600}" fill="currentColor" stroke="var(--halo)" stroke-width="3.2" paint-order="stroke" stroke-linejoin="round">${esc(s.name)}</text>`;}
+  vp.innerHTML=`<style>#vp{--halo:light-dark(#fbfcfd,#0f1217);color:light-dark(#3a414c,#c9d0d8)}#vp .dimmed path{stroke:var(--dimc)!important}</style><g id="base">${base}</g><g id="hl"></g><g id="sts">${sts}</g><g id="lbl">${lbl}</g><g id="mk"></g>`;
+}
+function drawRoute(){const hl=$('#hl'),base=$('#base'),mk=$('#mk');if(!hl)return;
+  if(!route){hl.innerHTML='';mk.innerHTML='';base.style.opacity='';document.querySelectorAll('#lbl text').forEach(t=>t.style.opacity='');return}
+  const w=S.cfg.width||7,ids=new Set(),stIds=new Set();let h='';
+  for(const x of route.legs)if(x.type==='ride'){x.stations.forEach(s=>stIds.add(s));for(const e of x.edges){ids.add(e.id);h+=`<path d="${roundPath(basePts(e),(S.cfg.radius||.9)*G)}" fill="none" stroke="${esc(lineById(e.line).color)}" stroke-width="${w*1.5}" stroke-linecap="round" stroke-linejoin="round"/>`;}}
+  for(const x of route.legs)if(x.type==='xfer'){const [cx,cy]=W(stById(x.at));h+=`<circle cx="${cx}" cy="${cy}" r="${w*1.6}" fill="#fff" stroke="#14181f" stroke-width="3"/>`;if(x.same)h+=`<text x="${cx}" y="${cy+w*.55}" text-anchor="middle" font-size="${w*1.6}" font-weight="900" fill="#14181f">⇄</text>`;}
+  hl.innerHTML=h;base.style.opacity='.22';
+  document.querySelectorAll('#lbl text').forEach(t=>{const on=stIds.has(t.dataset.s);t.style.opacity=on?'1':'.35';t.style.fontWeight=on?'900':''});
+  const a=W(stById(pick.from)),b=W(stById(pick.to)),pin=(p,c,t)=>`<g transform="translate(${p[0]} ${p[1]})"><path d="M0 0 C -12 -16 -14 -22 -14 -28 a14 14 0 1 1 28 0 c0 6 -2 12 -14 28z" fill="${c}" stroke="#fff" stroke-width="2"/><text y="-23" text-anchor="middle" font-size="13" font-weight="900" fill="#fff">${t}</text></g>`;
+  mk.innerHTML=pin(a,'#18a058','출')+pin(b,'#e5484d','도');
+}
+function setVB(){const r=svg.getBoundingClientRect();svg.setAttribute('viewBox',`${view.x} ${view.y} ${r.width/view.k} ${r.height/view.k}`)}
+function fitBox(x0,y0,x1,y1){const r=svg.getBoundingClientRect(),pad=Math.min(90,r.width*.12),w=Math.max(x1-x0,80),h=Math.max(y1-y0,80);view.k=Math.min(3,Math.min((r.width-pad*2)/w,(r.height-pad*2)/h));view.x=(x0+x1)/2-r.width/2/view.k;view.y=(y0+y1)/2-r.height/2/view.k;setVB()}
+function fitAll(){const P=S.stations.filter(s=>LINES_AT[s.id]).map(W);if(!P.length)return;fitBox(Math.min(...P.map(p=>p[0])),Math.min(...P.map(p=>p[1])),Math.max(...P.map(p=>p[0])),Math.max(...P.map(p=>p[1])))}
+function fitRoute(){if(!route){fitAll();return}const P=[];route.legs.forEach(x=>x.type==='ride'&&x.edges.forEach(e=>P.push(...basePts(e))));if(!P.length)return;fitBox(Math.min(...P.map(p=>p[0])),Math.min(...P.map(p=>p[1]))-30,Math.max(...P.map(p=>p[0])),Math.max(...P.map(p=>p[1])))}
+const zoomAt=(k,cx,cy)=>{const r=svg.getBoundingClientRect(),px=view.x+(cx-r.left)/view.k,py=view.y+(cy-r.top)/view.k;view.k=Math.min(6,Math.max(.15,k));view.x=px-(cx-r.left)/view.k;view.y=py-(cy-r.top)/view.k;setVB()};
+const ptr=new Map();let last=null;
+svg.addEventListener('pointerdown',e=>{svg.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);svg.classList.add('drag');last=null});
+svg.addEventListener('pointermove',e=>{if(!ptr.has(e.pointerId))return;const pv=ptr.get(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);
+  if(ptr.size===1){view.x-=(e.clientX-pv[0])/view.k;view.y-=(e.clientY-pv[1])/view.k;setVB()}
+  else if(ptr.size===2){const [p,q]=[...ptr.values()],d=Math.hypot(p[0]-q[0],p[1]-q[1]),c=[(p[0]+q[0])/2,(p[1]+q[1])/2];if(last){zoomAt(view.k*d/last.d,c[0],c[1]);view.x-=(c[0]-last.c[0])/view.k;view.y-=(c[1]-last.c[1])/view.k;setVB()}last={d,c}}});
+const up=e=>{ptr.delete(e.pointerId);last=null;if(!ptr.size)svg.classList.remove('drag')};
+svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
+svg.addEventListener('wheel',e=>{e.preventDefault();if(e.ctrlKey||!e.shiftKey&&Math.abs(e.deltaY)>0&&!e.deltaX){zoomAt(view.k*Math.exp(-e.deltaY*.0015),e.clientX,e.clientY)}else{view.x+=e.deltaX/view.k;view.y+=e.deltaY/view.k;setVB()}},{passive:false});
+$('#zin').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(view.k*1.3,r.left+r.width/2,r.top+r.height/2)};
+$('#zout').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(view.k/1.3,r.left+r.width/2,r.top+r.height/2)};
+$('#zfit').onclick=fitRoute;
+let lastSz=null;new ResizeObserver(()=>{const r=svg.getBoundingClientRect();if(!lastSz||Math.abs(r.width-lastSz[0])>40||Math.abs(r.height-lastSz[1])>40){lastSz=[r.width,r.height];if(S){route?fitRoute():fitAll();return}}setVB()}).observe(svg);
+
+// ---------- start ----------
+let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
+try{setMap(saved||JSON.parse(JSON.stringify(SAMPLE)),!saved)}catch(e){setMap(JSON.parse(JSON.stringify(SAMPLE)),true)}
+recent();
+}
+</script>
+</body>
+</html>
