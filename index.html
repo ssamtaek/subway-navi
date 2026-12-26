@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>노선도 길찾기</title>
-<meta name="claude:search" content="지하철 노선도 편집기에서 만든 노선도 파일을 불러와 출발역과 도착역 사이의 가장 빠른 길과 가장 적게 갈아타는 길을 찾아 주는 길찾기 앱입니다. 단계별 승하차·환승 안내와 노선도 위 경로 강조를 함께 보여 줍니다. 지하철 경로 검색, 환승 안내 앱과 비슷합니다.">
+<meta name="claude:search" content="지하철 노선도 편집기에서 만든 노선도 파일을 불러와 출발역과 도착역 사이의 가장 짧은 길과 가장 적게 갈아타는 길을 찾아 주는 길찾기 앱입니다. 단계별 승하차·환승 안내와 노선도 위 경로 강조를 함께 보여 줍니다. 지하철 경로 검색, 환승 안내 앱과 비슷합니다.">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -113,7 +113,7 @@ details.mid ol{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--mute)
     </div>
     <div class="sugg" id="sugg" role="listbox"></div>
     <div class="recent" id="recent"></div>
-    <div class="tabs" id="tabs"><button data-mode="time" class="on">최소 시간</button><button data-mode="xfer">최소 환승</button></div>
+    <div class="tabs" id="tabs"><button data-mode="time" class="on">최단 거리</button><button data-mode="xfer">최소 환승</button></div>
     <div class="res" id="res"><div class="empty">출발역과 도착역을 고르면 길을 찾아 드립니다.</div></div>
   </aside>
 </div>
@@ -174,18 +174,20 @@ const basePts=e=>e.route==='arc'?arcPts(e):e.route==='free'&&e.wp&&e.wp.length?c
 // ---------- load ----------
 function setMap(o,sample){
   if(!o||!Array.isArray(o.stations)||!Array.isArray(o.edges)||!Array.isArray(o.lines))throw new Error('노선도 파일이 아닙니다');
-  o.cfg=Object.assign({stationMin:2,xferMin:4,width:7,radius:.9},o.cfg||{});
+  o.cfg=Object.assign({width:7,radius:.9},o.cfg||{});
   o.edges.forEach(e=>{e.wp=Array.isArray(e.wp)?e.wp:[];});
   S=o;isSample=!!sample;const M=new Map(S.stations.map(s=>[s.id,s]));stById=id=>M.get(id);
   if(!sample)try{localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}
   buildIndex();drawMap();info();route=null;RES=null;renderRes();fitAll();
 }
 function info(){const used=S.lines.filter(l=>S.edges.some(e=>e.line===l.id));
-  $('#mapinfo').innerHTML=`${isSample?'<span class="ex">예시 노선도</span> · ':''}노선 ${used.length}개 · 역 ${NAMED.length}개 · 역 사이 기본 ${S.cfg.stationMin}분, 환승 기본 ${S.cfg.xferMin}분`;}
+  const withMc=NAMED.filter(s=>s.mc&&Number.isFinite(s.mc.x)&&Number.isFinite(s.mc.z)).length;
+  $('#mapinfo').innerHTML=`${isSample?'<span class="ex">예시 노선도</span> · ':''}노선 ${used.length}개 · 역 ${NAMED.length}개 · ${DIST.mode==='count'?'좌표가 없어 정거장 수로 계산':`좌표 있는 역 ${withMc}개${DIST.missing?` · 길이 모르는 구간 ${DIST.missing}개는 평균(${Math.round(DIST.avg)}블록)으로 어림`:''}`}`;
+  document.querySelector('#tabs [data-mode="time"]').textContent=DIST.mode==='count'?'최소 정거장':'최단 거리';}
 $('#file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{setMap(JSON.parse(r.result),false);toast('노선도를 불러왔습니다');$('#from').value='';$('#to').value='';}catch(err){toast(err.message||'파일을 읽지 못했습니다')}};r.readAsText(f);e.target.value='';});
 
 // ---------- graph ----------
-let LINES_AT={},NAMED=[],ADJ={};
+let LINES_AT={},NAMED=[],ADJ={},DIST={mode:'count',avg:1,missing:0};
 const lineById=id=>S.lines.find(l=>l.id===id);
 function buildIndex(){LINES_AT={};ADJ={};
   for(const e of S.edges){if(!stById(e.a)||!stById(e.b)||!lineById(e.line))continue;
@@ -193,14 +195,18 @@ function buildIndex(){LINES_AT={};ADJ={};
     // dir 1: only a→b, dir -1: only b→a
     if(e.dir!==-1)(ADJ[e.a]||=[]).push({to:e.b,e});if(e.dir!==1)(ADJ[e.b]||=[]).push({to:e.a,e});}
   NAMED=S.stations.filter(s=>LINES_AT[s.id]&&(s.name||'').trim());
+  // rail length of each segment: typed in, or worked out from the two stations' Minecraft coordinates (rails run east-west and north-south)
+  const ok=v=>Number.isFinite(+v),known=[];
+  for(const e of S.edges){const A=stById(e.a)?.mc,B=stById(e.b)?.mc;e._len=ok(e.len)&&+e.len>0?+e.len:A&&B&&ok(A.x)&&ok(A.z)&&ok(B.x)&&ok(B.z)?Math.abs(A.x-B.x)+Math.abs(A.z-B.z)+(ok(A.y)&&ok(B.y)?Math.abs(A.y-B.y):0):null;if(e._len!=null)known.push(e._len);}
+  const used=S.edges.filter(e=>LINES_AT[e.a]);
+  if(!known.length)DIST={mode:'count',avg:1,missing:0};else{const avg=known.reduce((a,b)=>a+b,0)/known.length;DIST={mode:'dist',avg,missing:used.filter(e=>e._len==null).length};}
   const cnt={};NAMED.forEach(s=>cnt[s.name]=(cnt[s.name]||0)+1);NAMED.forEach(s=>s.label=cnt[s.name]>1?`${s.name} (${[...LINES_AT[s.id]].map(l=>lineById(l).name).join('·')})`:s.name);
 }
-const floorNum=v=>{if(v==null)return null;const t=String(v).trim().toUpperCase().replace(/\s/g,'');let m=t.match(/^(B|지하)(\d+)/);if(m)return -(+m[2]);m=t.match(/-?\d+(\.\d+)?/);return m?+m[0]:null};
-function xferCost(s,L,M){if(Number.isFinite(s.xferMin))return s.xferMin;const a=floorNum(s.floor?.[L]),b=floorNum(s.floor?.[M]);if(a==null||b==null)return S.cfg.xferMin;/* there is no floor 0: B1 and 1 are one floor apart */const d=Math.abs(a-b)-((a<0&&b>0)||(a>0&&b<0)?1:0);return S.cfg.xferMin+d*(S.cfg.floorMin??1)}
-const edgeMin=e=>Number.isFinite(+e.min)&&+e.min>0?+e.min:S.cfg.stationMin;
+
+const edgeLen=e=>DIST.mode==='count'?1:(e._len??DIST.avg);
 // Dijkstra over (station, line, edge used to arrive). Riding on through a station where the line 'breaks' (platform change) counts as a transfer.
 function findRoute(from,to,m){
-  const better=(a,b)=>m==='time'?(a.t-b.t||a.x-b.x):(a.x-b.x||a.t-b.t);
+  const better=(a,b)=>m==='time'?(a.t-b.t||a.x-b.x):(a.x-b.x||a.t-b.t);/* t = distance in blocks (or stops) */
   const dist=new Map(),prev=new Map(),pq=[];
   const key=(s,l,e)=>s+'|'+l+'|'+(e||'');
   const push=(s,l,e,c,p,how)=>{const k=key(s,l,e),o=dist.get(k);if(o&&better(o,c)<=0)return;dist.set(k,c);prev.set(k,{p,how});pq.push({k,s,l,e,c});};
@@ -211,10 +217,10 @@ function findRoute(from,to,m){
     if(cur.s===to){best=cur;break}
     const st=stById(cur.s);
     for(const {to:t,e} of ADJ[cur.s]||[]){if(e.line!==cur.l||e.id===cur.e)continue;
-      let c={t:cur.c.t+edgeMin(e),x:cur.c.x},how={type:'ride',e};
-      if(cur.e&&(st.breaks||[]).includes(cur.l)){const w=xferCost(st,cur.l,cur.l);c={t:c.t+w,x:c.x+1};how={type:'ride',e,brk:true,w};}
+      let c={t:cur.c.t+edgeLen(e),x:cur.c.x},how={type:'ride',e};
+      if(cur.e&&(st.breaks||[]).includes(cur.l)){c={t:c.t,x:c.x+1};how={type:'ride',e,brk:true};}
       push(t,cur.l,e.id,c,cur.k,how);}
-    if(cur.e!==null||cur.c.t===0&&cur.c.x===0&&cur.s!==from)for(const M of LINES_AT[cur.s]||[]){if(M===cur.l)continue;const w=xferCost(st,cur.l,M);push(cur.s,M,null,{t:cur.c.t+w,x:cur.c.x+1},cur.k,{type:'xfer',from:cur.l,to:M,w});}
+    if(cur.e!==null||cur.c.t===0&&cur.c.x===0&&cur.s!==from)for(const M of LINES_AT[cur.s]||[]){if(M===cur.l)continue;push(cur.s,M,null,{t:cur.c.t,x:cur.c.x+1},cur.k,{type:'xfer',from:cur.l,to:M});}
   }
   if(!best)return null;
   const chain=[];for(let k=best.k;k;){const pr=prev.get(k);const [s,l,e]=k.split('|');chain.unshift({s,l,e,how:pr.how});k=pr.p;}
@@ -223,10 +229,10 @@ function findRoute(from,to,m){
 // turn the chain into legs: ride legs (one line, one train) and transfers between them
 function legs(r){if(!r)return null;const out=[];let ride=null;
   for(let i=0;i<r.chain.length;i++){const n=r.chain[i],h=n.how;
-    if(h.type==='start'){ride={type:'ride',line:n.l,stations:[n.s],edges:[],min:0};continue}
-    if(h.type==='ride'){if(h.brk){out.push(ride);const s=ride.stations[ride.stations.length-1];out.push({type:'xfer',at:s,from:n.l,to:n.l,w:h.w,same:true});ride={type:'ride',line:n.l,stations:[s],edges:[],min:0};}
-      ride.stations.push(n.s);ride.edges.push(h.e);ride.min+=edgeMin(h.e);continue}
-    if(h.type==='xfer'){if(ride.edges.length)out.push(ride);out.push({type:'xfer',at:n.s,from:h.from,to:h.to,w:h.w});ride={type:'ride',line:h.to,stations:[n.s],edges:[],min:0};}}
+    if(h.type==='start'){ride={type:'ride',line:n.l,stations:[n.s],edges:[],len:0,est:false};continue}
+    if(h.type==='ride'){if(h.brk){out.push(ride);const s=ride.stations[ride.stations.length-1];out.push({type:'xfer',at:s,from:n.l,to:n.l,same:true});ride={type:'ride',line:n.l,stations:[s],edges:[],len:0,est:false};}
+      ride.stations.push(n.s);ride.edges.push(h.e);ride.len+=edgeLen(h.e);if(h.e._len==null)ride.est=true;continue}
+    if(h.type==='xfer'){if(ride.edges.length)out.push(ride);out.push({type:'xfer',at:n.s,from:h.from,to:h.to});ride={type:'ride',line:h.to,stations:[n.s],edges:[],len:0,est:false};}}
   if(ride&&ride.edges.length)out.push(ride);
   // a transfer right at the start (boarding a different line before riding) is not a real transfer
   while(out.length&&out[0].type==='xfer')out.shift();
@@ -275,14 +281,15 @@ const bdg=(L,big)=>L?`<span class="badge" style="background:${esc(L.color)}${big
 const platTxt=(s,l)=>{const p=s.plat?.[l],f=s.floor?.[l];return (p?`<span class="chip">${esc(/번|플랫폼/.test(p)?p:p+'번')} 플랫폼</span>`:'')+(f?`<span class="chip">${esc(/층/.test(f)?f:f+(/^B/i.test(f)?'':'층'))}</span>`:'')};
 function renderRes(){const box=$('#res');route=null;
   if(!S){box.innerHTML='<div class="empty">먼저 노선도 파일을 불러와 주세요.</div>';drawRoute();return}
-  if(!RES){box.innerHTML='<div class="empty">출발역과 도착역을 고르면 가장 빠른 길과 가장 적게 갈아타는 길을 찾아 드립니다.</div>';drawRoute();return}
+  if(!RES){box.innerHTML='<div class="empty">출발역과 도착역을 고르면 가장 짧은 길과 가장 적게 갈아타는 길을 찾아 드립니다.</div>';drawRoute();return}
   const R=RES[mode];if(!R){box.innerHTML='<div class="empty">두 역을 잇는 길이 없습니다. 노선이 끊겨 있거나 일방향 구간 때문일 수 있습니다.</div>';drawRoute();return}
   route=R;const L=R.legs,rides=L.filter(x=>x.type==='ride'),xf=L.filter(x=>x.type==='xfer'),nst=rides.reduce((a,r)=>a+r.edges.length,0);
   const other=RES[mode==='time'?'xfer':'time'],same=other&&JSON.stringify(other.r.chain.map(c=>c.s+c.l))===JSON.stringify(R.r.chain.map(c=>c.s+c.l));
-  const tot=R.r.cost.t;let h=`<div class="sum"><b>${fmtMin(tot)}</b><span>환승 ${xf.length}회 · ${nst}개 역 이동</span></div>`;
-  h+=`<div class="bar">${L.map(x=>`<i style="flex:${x.type==='ride'?x.min:x.w};background:${x.type==='ride'?esc(lineById(x.line).color):'var(--dim)'}" title="${x.type==='ride'?esc(lineById(x.line).name)+' '+x.min+'분':'환승 '+x.w+'분'}"></i>`).join('')}</div>`;
-  if(same)h+=`<div class="note">최소 시간 길과 최소 환승 길이 같습니다.</div>`;
-  else if(other)h+=`<div class="note">${mode==='time'?'최소 환승':'최소 시간'} 길: ${fmtMin(other.r.cost.t)} · 환승 ${other.legs.filter(x=>x.type==='xfer').length}회</div>`;
+  const tot=R.r.cost.t,est=rides.some(r=>r.est),cnt=DIST.mode==='count';
+  let h=cnt?`<div class="sum"><b>${nst}개 역</b><span>환승 ${xf.length}회</span></div>`:`<div class="sum"><b>${est?'약 ':''}${fmtLen(tot)}</b><span>환승 ${xf.length}회 · ${nst}개 역 이동</span></div>`;
+  h+=`<div class="bar">${L.map(x=>`<i style="flex:${x.type==='ride'?(cnt?x.edges.length:x.len):Math.max(tot*.05,.0001)};background:${x.type==='ride'?esc(lineById(x.line).color):'var(--dim)'}" title="${x.type==='ride'?esc(lineById(x.line).name)+' '+(cnt?x.edges.length+'개 역':fmtLen(x.len)):'환승'}"></i>`).join('')}</div>`;
+  if(same)h+=`<div class="note">${cnt?'최소 정거장':'최단 거리'} 길과 최소 환승 길이 같습니다.</div>`;
+  else if(other)h+=`<div class="note">${mode==='time'?'최소 환승':(cnt?'최소 정거장':'최단 거리')} 길: ${cnt?other.legs.filter(x=>x.type==='ride').reduce((a,r)=>a+r.edges.length,0)+'개 역':fmtLen(other.r.cost.t)} · 환승 ${other.legs.filter(x=>x.type==='xfer').length}회</div>`;
   h+='<div class="steps">';
   L.forEach((x,i)=>{
     if(x.type==='ride'){const Ln=lineById(x.line),a=stById(x.stations[0]),b=stById(x.stations[x.stations.length-1]),hd=heading(x.line,x.stations[0],x.stations[1],x.edges[0]),mid=x.stations.slice(1,-1).map(id=>stById(id).name);
@@ -291,18 +298,18 @@ function renderRes(){const box=$('#res');route=null;
         <div class="body"><div class="stn">${esc(a.name)}${first?' <span class="meta">출발</span>':''}</div>
         <div class="dir" style="color:${esc(Ln.color)}">${esc(Ln.name)} ${hd?esc(hd)+' 방면':'(순환)'}</div>
         <div>${platTxt(a,x.line)}</div>
-        <details class="mid"><summary>${x.edges.length}개 역 이동 · ${fmtMin(x.min)} ${mid.length?'▾':''}</summary>${mid.length?`<ol>${mid.map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:''}</details></div></div>`;
+        <details class="mid"><summary>${x.edges.length}개 역 이동${cnt?'':' · '+(x.est?'약 ':'')+fmtLen(x.len)} ${mid.length?'▾':''}</summary>${mid.length?`<ol>${mid.map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:''}</details></div></div>`;
       if(i===L.length-1)h+=`<div class="stp"><div class="rail"><span class="bd" style="width:18px;height:18px;border-radius:50%;background:#e5484d;border:3px solid var(--card);box-shadow:0 0 0 2px #e5484d"></span></div><div class="body"><div class="stn">${esc(b.name)} <span class="meta">도착</span></div><div>${platTxt(b,x.line)}</div></div></div>`;
     }else{const s=stById(x.at),A=lineById(x.from),B=lineById(x.to),fa=s.floor?.[x.from],fb=s.floor?.[x.to],pa=s.plat?.[x.from],pb=s.plat?.[x.to];
       const moveTxt=x.same?`같은 ${esc(A.name)}, 플랫폼 옮겨 타기`:`${esc(A.name)} → ${esc(B.name)} 환승`;
       const two=(a,b,suf)=>a||b?(a===b?`${esc(a)}${suf}`:`${a?esc(a):'?'} → ${b?esc(b):'?'}${suf}`):'';
       const where=x.same?'':[two(pa,pb,' 플랫폼'),two(fa,fb,'')].filter(Boolean).join(' · ');
       h+=`<div class="stp"><div class="rail"><span class="bd" style="width:18px;height:18px;border-radius:50%;background:var(--card);border:3px solid var(--ink)"></span><span class="wk"></span></div>
-        <div class="body"><div class="stn">${esc(s.name)} 하차</div><div class="xfer">${moveTxt} · ${fmtMin(x.w)}</div>${where?`<div><span class="chip${x.same?' warn':''}">${where}</span></div>`:x.same?'<div><span class="chip warn">마인카트를 내려 다른 플랫폼에서 다시 타세요</span></div>':''}</div></div>`;}
+        <div class="body"><div class="stn">${esc(s.name)} 하차</div><div class="xfer">${moveTxt}</div>${where?`<div><span class="chip${x.same?' warn':''}">${where}</span></div>`:x.same?'<div><span class="chip warn">마인카트를 내려 다른 플랫폼에서 다시 타세요</span></div>':''}</div></div>`;}
   });
   h+='</div>';box.innerHTML=h;drawRoute();
 }
-const fmtMin=m=>{m=Math.round(m*10)/10;return m>=60?`${Math.floor(m/60)}시간 ${Math.round(m%60)}분`:`${m}분`};
+const fmtLen=b=>`${Math.round(b).toLocaleString('ko-KR')}블록`;
 
 // ---------- map ----------
 const svg=$('#map'),vp=$('#vp');let view={x:0,y:0,k:1},MAPSVG='';
