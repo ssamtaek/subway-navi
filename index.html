@@ -196,7 +196,7 @@ function buildIndex(){LINES_AT={};ADJ={};
   const cnt={};NAMED.forEach(s=>cnt[s.name]=(cnt[s.name]||0)+1);NAMED.forEach(s=>s.label=cnt[s.name]>1?`${s.name} (${[...LINES_AT[s.id]].map(l=>lineById(l).name).join('·')})`:s.name);
 }
 const floorNum=v=>{if(v==null)return null;const t=String(v).trim().toUpperCase().replace(/\s/g,'');let m=t.match(/^(B|지하)(\d+)/);if(m)return -(+m[2]);m=t.match(/-?\d+(\.\d+)?/);return m?+m[0]:null};
-function xferCost(s,L,M){if(Number.isFinite(s.xferMin))return s.xferMin;const a=floorNum(s.floor?.[L]),b=floorNum(s.floor?.[M]);return S.cfg.xferMin+(a!=null&&b!=null?Math.abs(a-b)*(S.cfg.floorMin??1):0)}
+function xferCost(s,L,M){if(Number.isFinite(s.xferMin))return s.xferMin;const a=floorNum(s.floor?.[L]),b=floorNum(s.floor?.[M]);if(a==null||b==null)return S.cfg.xferMin;/* there is no floor 0: B1 and 1 are one floor apart */const d=Math.abs(a-b)-((a<0&&b>0)||(a>0&&b<0)?1:0);return S.cfg.xferMin+d*(S.cfg.floorMin??1)}
 const edgeMin=e=>Number.isFinite(+e.min)&&+e.min>0?+e.min:S.cfg.stationMin;
 // Dijkstra over (station, line, edge used to arrive). Riding on through a station where the line 'breaks' (platform change) counts as a transfer.
 function findRoute(from,to,m){
